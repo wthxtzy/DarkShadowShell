@@ -25,3 +25,35 @@ highlight = 0.5
 match.namespace = "^rice-(bar|cc|deskmenu|layout-osd|launcher)$"
 blur = true
 backdrop_effect = "rice-panel-glass"
+
+[effects.preset.rice-reflow-glass]
+kind = "animation"
+shader = "reflow-glass.glsl"
+
+# Umbriel uses the move effect for window moves, resize presentations and layout reflow.
+[[window_rule]]
+match.layout = ["scrolling", "stacking"]
+animation.windows_move.effect = "rice-reflow-glass"
+animation.windows_move.duration_ms = 210
+animation.windows_move.curve = "easeout"
+animation.windows_resize.duration_ms = 210
+animation.windows_resize.curve = "easeout"
+
+[[window_rule]]
+match.layout = "stacking"
+title_bar = "forced"
+title_bar_height = 30
+title_bar_title_align = "center"
+title_bar_button_position = "left"
+title_bar_buttons = ["maximize", "minimize", "close"]
+title_bar_button_size = 12
+title_bar_button_gap = 8
+title_bar_button_padding = 10
+title_bar_button_corner_radius = 6
+title_bar_background = "#11152240"
+title_bar_background_unfocused = "#11152255"
+title_bar_close = "#EF7D80"
+title_bar_minimize = "#F2C774"
+title_bar_maximize = "#80C8A1"
+blur = true
+blur_optimized = false
