@@ -64,12 +64,12 @@ shader = "genie-open.glsl"
 
 [animation.windows_minimize]
 enabled = true
-duration_ms = 270
+duration_ms = 390
 curve = "easeout"
 scale = 0.32
 
 [[window_rule]]
 match.layout = "stacking"
 animation.windows_in.effect = "rice-genie-open"
-animation.windows_in.duration_ms = 250
+animation.windows_in.duration_ms = 360
 animation.windows_in.curve = "easeout"
