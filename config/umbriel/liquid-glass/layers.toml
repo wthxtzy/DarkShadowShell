@@ -40,9 +40,13 @@ title_bar_button_padding = 10
 title_bar_button_corner_radius = 6
 title_bar_background = "#11152240"
 title_bar_background_unfocused = "#11152255"
-title_bar_close = "#EF7D80"
-title_bar_minimize = "#F2C774"
-title_bar_maximize = "#80C8A1"
+title_bar_button_glyph = "hover"
+title_bar_close = "#FF6275AB"
+title_bar_minimize = "#FFD16BA8"
+title_bar_maximize = "#65E7AAA8"
+title_bar_close_glyph_hover = "#FFF2F4"
+title_bar_minimize_glyph_hover = "#FFF8E3"
+title_bar_maximize_glyph_hover = "#E8FFF3"
 blur = true
 blur_optimized = false
 
