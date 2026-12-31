@@ -62,9 +62,23 @@ Singleton {
     }
     Timer { id: umbrielRestart; interval: 1500; onTriggered: umbrielStream.running = true }
 
+    property var umbrielLayouts: ({})
+    signal workspaceLayoutChanged(string layout, string output)
+
     function handleUmbriel(message) {
         const data = message.data
         if (message.event === "workspaces" && Array.isArray(data)) {
+            const layouts = {}
+            let changed = null
+            for (const workspace of data) {
+                layouts[workspace.id] = workspace.layout
+                const previous = umbrielLayouts[workspace.id]
+                if (workspace.focused && previous && previous !== workspace.layout)
+                    changed = workspace
+            }
+            umbrielLayouts = layouts
+            if (changed) workspaceLayoutChanged(changed.layout, changed.output)
+
             handle({ WorkspacesChanged: { workspaces: data.map(w => ({
                 id: w.id, idx: w.index, name: w.named ? w.name : "",
                 output: w.output, is_active: w.active, is_focused: w.focused,

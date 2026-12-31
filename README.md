@@ -129,6 +129,7 @@ From an existing checkout, run `./install.sh --wm=umbriel --yes`.
 From a TTY, start the session with `~/.local/bin/start-darkshadow-umbriel`. Use `--check` on that launcher to validate the installed profile. The profile lives in `~/.config/umbriel/darkshadow.toml`, alongside any existing Umbriel configuration. The installer keeps existing personal settings and prints the path to its rollback script.
 
 - **Super+Space** opens unified app, file, and action search.
+- **Super+Shift+M** toggles the active workspace between Scrolling and Stacking and shows a glass indicator.
 - **Super+U** opens Settings. **Desktop → Umbriel** edits the active DarkShadow profile with validation and display rollback.
 - **Super+Shift+S** opens region screenshots.
 - **Right click** the desktop to open the glass context menu.

@@ -9,6 +9,7 @@ client_requests = true
 mode = "scrolling"
 
 [keybinds]
+"Mod+Shift+M" = { action = "workspace-set-layout toggle scrolling stacking", repeat = false }
 "Mod" = "unbind"
 "Mod+Space" = { action = "spawn rice-launch", repeat = false }
 "Mod+Return" = { action = "spawn kitty -o background_opacity=0.38", repeat = false }
