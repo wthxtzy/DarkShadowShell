@@ -1,0 +1,23 @@
+# The custom backdrop shaders read tint RGB as three independent controls:
+# glass transparency, background visibility, and background darkening.
+# Change them together from DarkShadow Settings → Appearance → Glass & blur.
+
+[effects.preset.rice-liquid-glass]
+kind = "backdrop"
+shader = "liquid-glass/lens.glsl"
+
+[effects.preset.rice-liquid-glass.glass]
+tint = "#A6FF00FF"
+
+[effects.preset.rice-panel-glass]
+kind = "backdrop"
+shader = "liquid-glass/launcher-glass.glsl"
+
+[effects.preset.rice-panel-glass.backdrop_input]
+blur_radius = 0
+
+[effects.preset.rice-panel-glass.glass]
+refraction = 30
+bezel = 24
+highlight = 0.5
+tint = "#A6FF00FF"

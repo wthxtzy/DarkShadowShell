@@ -81,6 +81,7 @@ def install(root, stage, prefix):
         (bar, defaults / "bar.json"),
         (notifications, defaults / "cc.json"),
         (stage / "darkshadow.toml", config / "umbriel/darkshadow.toml"),
+        (stage / "glass-materials.toml", config / "umbriel/glass-materials.toml"),
     ]:
         if not destination.exists() and not destination.is_symlink():
             payload.append((source, destination))

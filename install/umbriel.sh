@@ -78,6 +78,7 @@ prepare_profile() {
     local effect="$candidate/share/umbriel/effects/backdrop/liquid-glass/effect.toml"
     [[ -x "$candidate/bin/umbriel" && -x "$candidate/bin/start-umbriel" && -r "$effect" ]] || return 1
     cp -a "$root/config/umbriel/liquid-glass" "$workspace/"
+    cp "$root/config/umbriel/glass-materials.toml" "$workspace/"
     python3 - "$root/config/umbriel/darkshadow.toml" "$workspace/darkshadow.toml" "$effect" <<'PY'
 import json
 from pathlib import Path

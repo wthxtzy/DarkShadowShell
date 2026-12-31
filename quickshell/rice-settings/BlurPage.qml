@@ -59,9 +59,17 @@ Item {
     PageScroll {
         anchors.fill: parent
 
+        Loader {
+            width: parent.width
+            active: Wmk.umbriel
+            visible: active
+            source: "UmbrielGlassControls.qml"
+        }
+
         // ---------- a small desktop ----------
         Item {
             id: hold
+            visible: !Wmk.umbriel
             width: parent.width; height: Math.round(Math.min(330, width * 0.4))
             Item { id: hm; anchors.fill: parent; visible: false; layer.enabled: true; Rectangle { anchors.fill: parent; radius: M3.sq ? 0 : 28 } }
             layer.enabled: true
@@ -132,7 +140,7 @@ Item {
         }
         ToggleRow { visible: !Wmk.umbriel; label: I18n.t("Blur"); desc: page.ctl.niri === true ? I18n.t("niri blurs from version 26.04: the bar, panels, widgets and the terminal get it where they are see-through.") : I18n.t("Frosts what is behind the bar, panels and see-through windows")
             checked: page.on; dflt: true; onToggled: function(v) { page.put({ enabled: v }); page.run(["blur", v ? "on" : "off"], { blur: v }) } }
-        SliderRow { id: aS; label: I18n.t("Transparency"); desc: I18n.t("The bar and its cards, the dock, menus, the launcher and notifications, together"); from: 0; to: 70; step: 2; unit: "%"; dflt: 24
+        SliderRow { id: aS; visible: !Wmk.umbriel; label: I18n.t("Transparency"); desc: I18n.t("The bar and its cards, the dock, menus, the launcher and notifications, together"); from: 0; to: 70; step: 2; unit: "%"; dflt: 24
             value: Math.round((1 - page.gs.alpha) * 100); onCommitted: function(x) { page.run(["alpha", (1 - x / 100).toFixed(2)], { alpha: 1 - x / 100 }) } }
         SliderRow { id: sS; visible: !Wmk.umbriel && page.on; label: I18n.t("Strength of the blur"); desc: I18n.t("Up to 4 is easy for any laptop. From 8 on it asks for a good graphics card"); from: 1; to: 10; step: 1; dflt: 4
             value: page.step; onCommitted: function(x) { const s = page.gs.steps[Math.round(x)]; if (s) page.put({ size: s[0], passes: s[1] }); page.run(["strength", Math.round(x)]) } }

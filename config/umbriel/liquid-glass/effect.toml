@@ -1,6 +1,5 @@
-[effects.preset.rice-liquid-glass]
-kind = "backdrop"
-shader = "lens.glsl"
+[include]
+files = ["../glass-materials.toml"]
 
 [effects.preset.rice-focus-rim]
 kind = "border"

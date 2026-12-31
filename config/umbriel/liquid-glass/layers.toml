@@ -9,20 +9,8 @@ blur = true
 blur_ignore_alpha = 0.06
 blur_optimized = false
 
-[effects.preset.rice-panel-glass]
-kind = "backdrop"
-shader = "launcher-glass.glsl"
-
-[effects.preset.rice-panel-glass.backdrop_input]
-blur_radius = 0
-
-[effects.preset.rice-panel-glass.glass]
-refraction = 30
-bezel = 24
-highlight = 0.5
-
 [[layer_rule]]
-match.namespace = "^rice-(bar|cc|deskmenu|layout-osd|dock|launcher)$"
+match.namespace = "^rice-(bar|cc|deskmenu|layout-osd|osd|dock|launcher)$"
 blur = true
 backdrop_effect = "rice-panel-glass"
 
