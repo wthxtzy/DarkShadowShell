@@ -34,10 +34,10 @@ title_bar_height = 30
 title_bar_title_align = "center"
 title_bar_button_position = "left"
 title_bar_buttons = ["maximize", "minimize", "close"]
-title_bar_button_size = 16
+title_bar_button_size = 12
 title_bar_button_gap = 8
 title_bar_button_padding = 10
-title_bar_button_corner_radius = 8
+title_bar_button_corner_radius = 6
 title_bar_background = "#11152240"
 title_bar_background_unfocused = "#11152255"
 title_bar_button_glyph = "hover"
@@ -65,3 +65,18 @@ match.layout = "stacking"
 animation.windows_in.effect = "rice-genie-open"
 animation.windows_in.duration_ms = 360
 animation.windows_in.curve = "easeout"
+
+[effects.preset.rice-window-button]
+kind = "backdrop"
+shader = "window-button.glsl"
+
+[effects.preset.rice-window-button.backdrop_input]
+blur_radius = 0
+
+[effects.preset.rice-window-button.glass]
+refraction = 10
+bezel = 6
+dispersion = 0.02
+highlight = 0.24
+outline = 0.55
+tint = "#FFFFFF0A"

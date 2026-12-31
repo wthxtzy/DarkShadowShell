@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # This revision is newer than the v1.1.0 release and supports layer backdrop shaders.
 revision=f1a614449af2996c4ba33a54685dc494629218ba
-runtime="$HOME/.local/opt/darkshadow-umbriel-$revision-droplets"
+runtime="$HOME/.local/opt/darkshadow-umbriel-$revision-lenses"
 prefix=""
 skip_packages=0
 dry=0
@@ -77,8 +77,9 @@ prepare_profile() {
     local candidate="$1"
     local effect="$candidate/share/umbriel/effects/backdrop/liquid-glass/effect.toml"
     [[ -x "$candidate/bin/umbriel" && -x "$candidate/bin/start-umbriel" && -r "$effect" ]] || return 1
-    [[ $("$candidate/bin/umbriel" --version) == *+darkshadow.droplets* ]] || return 1
+    [[ $("$candidate/bin/umbriel" --version) == *+darkshadow.lenses* ]] || return 1
     cp -a "$root/config/umbriel/liquid-glass" "$workspace/"
+    cp "${effect%/*}/shader.glsl" "$workspace/liquid-glass/window-button.glsl"
     cp "$root/config/umbriel/glass-materials.toml" "$workspace/"
     python3 - "$root/config/umbriel/darkshadow.toml" "$workspace/darkshadow.toml" "$effect" <<'PY'
 import json

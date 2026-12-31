@@ -1,5 +1,5 @@
 diff --git a/src/core/build_info.cpp b/src/core/build_info.cpp
-index 9bf4a60..1556ba8 100644
+index 9bf4a60..e8bc667 100644
 --- a/src/core/build_info.cpp
 +++ b/src/core/build_info.cpp
 @@ -8,7 +8,7 @@
@@ -7,51 +7,138 @@ index 9bf4a60..1556ba8 100644
  namespace umbriel::build_info {
 
 -  std::string_view version() noexcept { return UMBRIEL_VERSION; }
-+  std::string_view version() noexcept { return UMBRIEL_VERSION "+darkshadow.droplets"; }
++  std::string_view version() noexcept { return UMBRIEL_VERSION "+darkshadow.lenses"; }
 
    std::string_view revision() noexcept { return UMBRIEL_GIT_REVISION; }
 
+diff --git a/src/scene/effect_registry.cpp b/src/scene/effect_registry.cpp
+index 0b52fd5..0c08e58 100644
+--- a/src/scene/effect_registry.cpp
++++ b/src/scene/effect_registry.cpp
+@@ -238,6 +238,7 @@ vec4 animation(vec2 uv) {
+     add(settings.effects.screen);
+     add(settings.effects.screenCast);
+     add(settings.effects.cursor);
++    if (findEffectPreset(settings.effects, "rice-window-button") != nullptr) add("rice-window-button");
+     for (const WindowRule& rule : settings.windowRules) {
+       add(rule.borderEffect.value_or(""));
+       add(rule.windowEffect.value_or(""));
 diff --git a/src/scene/ssd_frame.cpp b/src/scene/ssd_frame.cpp
-index 540db0f..8c0fdfe 100644
+index 540db0f..e86d308 100644
 --- a/src/scene/ssd_frame.cpp
 +++ b/src/scene/ssd_frame.cpp
-@@ -257,12 +257,14 @@ namespace umbriel {
-         : std::span<const TitleBarButton>();
+@@ -22,9 +22,9 @@ namespace umbriel {
+     bool rejectInput(wlr_scene_buffer*, double*, double*) { return false; }
+   } // namespace
+
+-  SsdFrame::SsdFrame(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, wlr_scene_tree* inputParent)
++  SsdFrame::SsdFrame(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, wlr_scene_tree* inputParent, wl_event_loop* loop)
+       : m_backgroundTree(wlr_scene_tree_create(parent)), m_tree(wlr_scene_tree_create(parent)),
+-        m_gripTree(wlr_scene_tree_create(inputParent != nullptr ? inputParent : parent)), m_labels(std::move(labels)) {
++        m_gripTree(wlr_scene_tree_create(inputParent != nullptr ? inputParent : parent)), m_labels(std::move(labels)), m_eventLoop(loop) {
+     if (inputParent != nullptr && parent->node.parent == inputParent) {
+       // Client surfaces and popups keep input priority over invisible resize grips.
+       wlr_scene_node_place_below(&m_gripTree->node, &parent->node);
+@@ -45,6 +45,7 @@ namespace umbriel {
    }
 
--  void SsdFrame::updateButtonIcon(TitleBarButton button, const std::array<float, 4>& color, float alpha, bool visible) {
-+  void SsdFrame::updateButtonIcon(
-+      TitleBarButton button, const std::array<float, 4>& color, float alpha, const std::array<float, 4>& glass
-+  ) {
-     const auto index = static_cast<size_t>(button);
-     auto*& icon = m_icons[index];
-     const std::array<wlr_scene_rect*, kTitleBarButtonCount> backgrounds{m_minimize, m_maximize, m_close};
-     const auto* background = backgrounds[index];
--    if (!visible || !background->node.enabled) {
-+    if ((color[3] == 0 && glass[3] == 0) || !background->node.enabled) {
-       if (icon != nullptr) {
-         wlr_scene_node_set_enabled(&icon->node, false);
-       }
-@@ -279,8 +281,9 @@ namespace umbriel {
-     if (icon == nullptr
-         || m_iconSizes[index] != pixels
-         || m_iconColors[index] != color
-+        || m_iconGlass[index] != glass
-         || m_iconGlyphs[index] != glyph) {
--      wlr_buffer* buffer = renderTitleBarIcon(button, pixels, color, glyph);
-+      wlr_buffer* buffer = renderTitleBarIcon(button, pixels, color, glyph, glass);
-       if (icon == nullptr) {
-         icon = wlr_scene_buffer_create(m_tree, buffer);
-         if (icon != nullptr) {
-@@ -299,6 +302,7 @@ namespace umbriel {
-       wlr_buffer_drop(buffer);
-       m_iconSizes[index] = pixels;
-       m_iconColors[index] = color;
-+      m_iconGlass[index] = glass;
-       m_iconGlyphs[index] = glyph;
+   SsdFrame::~SsdFrame() {
++    if (m_lensTimer != nullptr) wl_event_source_remove(m_lensTimer);
+     if (m_backdrop != nullptr) {
+       effectRegistry().removeInstance(m_blur);
      }
-     wlr_scene_buffer_set_dest_size(icon, background->width, background->height);
-@@ -326,15 +330,22 @@ namespace umbriel {
+@@ -147,9 +148,81 @@ namespace umbriel {
+       return;
+     }
+     m_pressed = part;
++    if (m_buttonLenses && m_eventLoop != nullptr && m_style.buttonGlyph == TitleBarButtonGlyph::Hover
++        && effectRegistry().preset("rice-window-button", EffectKind::Backdrop) != nullptr) {
++      if (part != SsdFramePart::None && part != m_lensPart) {
++        m_lensPart = part;
++        m_lensAmount = 0.0F;
++      }
++      m_lensFrom = m_lensAmount;
++      m_lensStart = std::chrono::steady_clock::now();
++      if (m_lensTimer == nullptr) m_lensTimer = wl_event_loop_add_timer(m_eventLoop, tickButtonLens, this);
++      if (m_lensTimer != nullptr) wl_event_source_timer_update(m_lensTimer, 1);
++    }
++    updateColors();
++  }
++
++  void SsdFrame::setButtonLenses(bool enabled) {
++    if (m_buttonLenses == enabled) return;
++    m_buttonLenses = enabled;
++    if (!enabled) {
++      if (m_lensTimer != nullptr) wl_event_source_timer_update(m_lensTimer, 0);
++      m_lensAmount = 0.0F;
++      m_lensPart = SsdFramePart::None;
++    }
+     updateColors();
+   }
+
++  int SsdFrame::tickButtonLens(void* data) {
++    auto& frame = *static_cast<SsdFrame*>(data);
++    const bool held = frame.m_pressed != SsdFramePart::None;
++    const auto elapsed = std::chrono::duration<float, std::milli>(
++        std::chrono::steady_clock::now() - frame.m_lensStart
++    ).count();
++    const float t = std::min(1.0F, elapsed / (held ? 110.0F : 350.0F));
++    const float left = 1.0F - t;
++    frame.m_lensAmount = held
++        ? 1.0F - (1.0F - frame.m_lensFrom) * left * left * left
++        : frame.m_lensFrom * left * left * (1.0F - 1.6F * t);
++    frame.updateColors();
++    if (t < 1.0F) wl_event_source_timer_update(frame.m_lensTimer, 8);
++    return 0;
++  }
++
++  void SsdFrame::updateButtonLens(const wlr_scene_rect* button, const std::array<float, 4>& tint) {
++    auto& registry = effectRegistry();
++    auto* shader = registry.preset("rice-window-button", EffectKind::Backdrop);
++    const auto* preset = registry.presetConfig("rice-window-button");
++    if (button == nullptr || shader == nullptr || preset == nullptr || !preset->glass || m_lensAmount <= 0.025F) {
++      if (m_buttonLens != nullptr) {
++        wlr_scene_node_set_enabled(&m_buttonLens->node, false);
++        wlr_scene_node_set_animation(&m_buttonLens->node, FX_SLOT_WINDOW, nullptr, nullptr);
++      }
++      return;
++    }
++    if (m_buttonLens == nullptr) {
++      m_buttonLens = wlr_scene_blur_create(m_tree, 1, 1);
++      if (m_buttonLens == nullptr) return;
++    }
++    const int size = std::max(1, static_cast<int>(std::lround(button->width * (1.0F + 1.2F * m_lensAmount))));
++    wlr_scene_blur_set_size(m_buttonLens, size, size);
++    wlr_scene_blur_set_corner_radius(m_buttonLens, size / 2);
++    wlr_scene_blur_set_should_only_blur_bottom_layer(m_buttonLens, false);
++    wlr_scene_blur_set_strength(m_buttonLens, 1.0F);
++    wlr_scene_blur_set_alpha(m_buttonLens, m_alpha * m_buttonAlpha);
++    wlr_scene_node_set_position(
++        &m_buttonLens->node, button->node.x + (button->width - size) / 2,
++        button->node.y + (button->height - size) / 2
++    );
++    auto material = *preset;
++    std::copy_n(tint.begin(), 3, material.glass->tint.begin());
++    fx_animation_parameters parameters{};
++    parameters.scale = m_geometry.scale;
++    registry.fillBackdropUniforms(parameters, 0.0F, material, shader);
++    wlr_scene_node_set_animation(&m_buttonLens->node, FX_SLOT_WINDOW, shader, &parameters);
++    wlr_scene_node_set_enabled(&m_buttonLens->node, true);
++  }
++
+   void SsdFrame::setBlurOptions(const SurfaceBlurOptions& options) {
+     const bool frameChanged =
+         m_blurOptions.frameTop != options.frameTop || m_blurOptions.frameSeparator != options.frameSeparator;
+@@ -321,19 +394,30 @@ namespace umbriel {
+     if (m_separator != nullptr) {
+       wlr_scene_rect_set_color(m_separator, separator);
+     }
++    const bool lensStyle = m_buttonLenses && style.buttonGlyph == TitleBarButtonGlyph::Hover
++        && effectRegistry().preset("rice-window-button", EffectKind::Backdrop) != nullptr;
++    const wlr_scene_rect* lensRect = nullptr;
++    std::array<float, 4> lensTint{};
+     const auto button = [&](wlr_scene_rect* rect, const std::array<float, 4>& base,
+                             const std::array<float, 4>& idleGlyph, const std::array<float, 4>& hoverGlyph,
                              SsdFramePart part, bool enabled, TitleBarButton which) {
        const bool hovered = m_hovered == part;
        const bool pressed = m_pressed == part;
@@ -59,136 +146,119 @@ index 540db0f..8c0fdfe 100644
 -          color, titleBarButtonFill(base, background, hovered, pressed, enabled),
 -          backgrounds ? m_alpha * m_buttonAlpha : 0.0F
 -      );
-+      const auto fill = titleBarButtonFill(base, background, hovered, pressed, enabled);
-+      // A circular button with a hover-only glyph is the DarkShadow droplet style.
-+      const int diameter = titleBarButtonDiameter(m_geometry.titleBarHeight, style.buttonSize);
-+      const bool droplet = backgrounds && style.buttonGlyph == TitleBarButtonGlyph::Hover
-+          && style.buttonCornerRadius >= (diameter + 1) / 2;
-+      premultiplied(color, fill, backgrounds && !droplet ? m_alpha * m_buttonAlpha : 0.0F);
++      const bool lens = lensStyle && backgrounds && part == m_lensPart && rect->node.enabled && m_lensAmount > 0.025F;
++      if (lens) {
++        lensRect = rect;
++        lensTint = base;
++      }
++      auto fill = titleBarButtonFill(base, background, hovered, pressed, enabled);
++      if (lensStyle) {
++        fill = base;
++        if (!enabled) fill[3] *= 0.35F;
++      }
++      premultiplied(color, fill, backgrounds && !lens ? m_alpha * m_buttonAlpha : 0.0F);
        wlr_scene_rect_set_color(rect, color);
--      const auto& glyphColor = enabled && (hovered || pressed) ? hoverGlyph : idleGlyph;
-       const bool glyphVisible = style.buttonGlyph == TitleBarButtonGlyph::Always
-           || (style.buttonGlyph == TitleBarButtonGlyph::Hover && (hovered || pressed));
--      updateButtonIcon(which, glyphColor, m_alpha * m_buttonAlpha * (enabled ? 1.0F : 0.35F), glyphVisible);
-+      const auto glyphColor = glyphVisible
-+          ? (enabled && (hovered || pressed) ? hoverGlyph : idleGlyph)
-+          : std::array<float, 4>{};
-+      updateButtonIcon(
-+          which, glyphColor, m_alpha * m_buttonAlpha * (enabled || droplet ? 1.0F : 0.35F),
-+          droplet ? fill : std::array<float, 4>{}
-+      );
+       const auto& glyphColor = enabled && (hovered || pressed) ? hoverGlyph : idleGlyph;
+-      const bool glyphVisible = style.buttonGlyph == TitleBarButtonGlyph::Always
+-          || (style.buttonGlyph == TitleBarButtonGlyph::Hover && (hovered || pressed));
++      const bool glyphVisible = !lensStyle && (style.buttonGlyph == TitleBarButtonGlyph::Always
++          || (style.buttonGlyph == TitleBarButtonGlyph::Hover && (hovered || pressed)));
+       updateButtonIcon(which, glyphColor, m_alpha * m_buttonAlpha * (enabled ? 1.0F : 0.35F), glyphVisible);
      };
      button(
-         m_close, colors.close, colors.closeGlyph, colors.closeGlyphHover, SsdFramePart::Close, true,
+@@ -351,6 +435,7 @@ namespace umbriel {
+     if (m_label != nullptr) {
+       wlr_scene_buffer_set_opacity(m_label, m_alpha);
+     }
++    updateButtonLens(lensRect, lensTint);
+     updateBlur();
+   }
+
 diff --git a/src/scene/ssd_frame.h b/src/scene/ssd_frame.h
-index 2449938..fdc428b 100644
+index 2449938..3e362cd 100644
 --- a/src/scene/ssd_frame.h
 +++ b/src/scene/ssd_frame.h
-@@ -61,7 +61,10 @@ namespace umbriel {
+@@ -6,6 +6,7 @@
+ #include "scene/surface_blur.h"
+ #include "scene/title_bar_icon.h"
+
++#include <chrono>
+ #include <array>
+ #include <cstdint>
+ #include <memory>
+@@ -14,6 +15,8 @@
+ #include <string_view>
+ #include <vector>
+
++struct wl_event_loop;
++struct wl_event_source;
+ struct wlr_scene_node;
+ struct wlr_scene_rect;
+ struct wlr_scene_buffer;
+@@ -26,7 +29,10 @@ namespace umbriel {
+
+   class SsdFrame final : public ViewChromeAttachment {
+   public:
+-    SsdFrame(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, wlr_scene_tree* inputParent = nullptr);
++    SsdFrame(
++        wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels,
++        wlr_scene_tree* inputParent = nullptr, wl_event_loop* loop = nullptr
++    );
+     ~SsdFrame() override;
+     void layout(const ViewChromeGeometry& geometry) override;
+     void setFocused(bool focused) override;
+@@ -45,6 +51,7 @@ namespace umbriel {
+     void setMaximized(bool maximized);
+     void setHovered(SsdFramePart part);
+     void setPressed(SsdFramePart part);
++    void setButtonLenses(bool enabled);
+     void setBlurOptions(const SurfaceBlurOptions& options);
+     void setBlurLive(bool live);
+     wlr_scene_blur* blurNode() const { return m_blur; }
+@@ -61,6 +68,8 @@ namespace umbriel {
    private:
      void redraw();
      void updateColors();
--    void updateButtonIcon(TitleBarButton button, const std::array<float, 4>& color, float alpha, bool visible);
-+    void updateButtonIcon(
-+        TitleBarButton button, const std::array<float, 4>& color, float alpha,
-+        const std::array<float, 4>& glass
-+    );
++    void updateButtonLens(const wlr_scene_rect* button, const std::array<float, 4>& tint);
++    static int tickButtonLens(void* data);
+     void updateButtonIcon(TitleBarButton button, const std::array<float, 4>& color, float alpha, bool visible);
      void setLabelBuffer(wlr_buffer* buffer);
      std::span<const TitleBarButton> visibleButtons() const;
-     void updateBlur();
-@@ -89,6 +92,7 @@ namespace umbriel {
-     // Keep a consumer lock for snapshots and renderer recovery after the scene uploads an icon's texture.
-     std::array<wlr_buffer*, kTitleBarButtonCount> m_iconBuffers{};
-     std::array<std::array<float, 4>, kTitleBarButtonCount> m_iconColors{};
-+    std::array<std::array<float, 4>, kTitleBarButtonCount> m_iconGlass{};
-     std::array<int, kTitleBarButtonCount> m_iconSizes{};
-     std::array<TitleBarGlyph, kTitleBarButtonCount> m_iconGlyphs{};
-     std::vector<TitleBarButton> m_buttons;
-diff --git a/src/scene/title_bar_icon.cpp b/src/scene/title_bar_icon.cpp
-index bed679a..ade6d79 100644
---- a/src/scene/title_bar_icon.cpp
-+++ b/src/scene/title_bar_icon.cpp
-@@ -18,12 +18,67 @@ namespace umbriel {
-     return glyph;
-   }
-
-+  namespace {
-+    void ellipse(cairo_t* cr, double x, double y, double rx, double ry) {
-+      cairo_save(cr);
-+      cairo_translate(cr, x, y);
-+      cairo_scale(cr, rx, ry);
-+      cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 6.28318530718);
-+      cairo_restore(cr);
-+    }
-+
-+    void paintGlass(cairo_t* cr, const std::array<float, 4>& tint) {
-+      const auto [r, g, b, alpha] = tint;
-+      ellipse(cr, 0.53, 0.58, 0.46, 0.39);
-+      auto* shadow = cairo_pattern_create_radial(0.52, 0.58, 0, 0.52, 0.58, 0.47);
-+      cairo_pattern_add_color_stop_rgba(shadow, 0, 0.01, 0.02, 0.04, alpha * 0.9);
-+      cairo_pattern_add_color_stop_rgba(shadow, 1, 0.01, 0.02, 0.04, 0);
-+      cairo_set_source(cr, shadow);
-+      cairo_fill(cr);
-+      cairo_pattern_destroy(shadow);
-+
-+      ellipse(cr, 0.49, 0.47, 0.45, 0.40);
-+      auto* body = cairo_pattern_create_linear(0.23, 0.09, 0.68, 0.89);
-+      cairo_pattern_add_color_stop_rgba(body, 0, 0.55 + r * 0.45, 0.55 + g * 0.45, 0.55 + b * 0.45, alpha);
-+      cairo_pattern_add_color_stop_rgba(body, 0.32, r, g, b, alpha * 0.92);
-+      cairo_pattern_add_color_stop_rgba(body, 0.68, r * 0.35, g * 0.35, b * 0.35, alpha);
-+      cairo_pattern_add_color_stop_rgba(body, 1, r, g, b, alpha * 0.94);
-+      cairo_set_source(cr, body);
-+      cairo_fill_preserve(cr);
-+      cairo_pattern_destroy(body);
-+
-+      cairo_save(cr);
-+      cairo_clip(cr);
-+      ellipse(cr, 0.36, 0.25, 0.28, 0.12);
-+      auto* shine = cairo_pattern_create_linear(0.0, 0.13, 0.0, 0.37);
-+      cairo_pattern_add_color_stop_rgba(shine, 0, 1, 1, 1, alpha * 0.95);
-+      cairo_pattern_add_color_stop_rgba(shine, 1, 1, 1, 1, 0);
-+      cairo_set_source(cr, shine);
-+      cairo_fill(cr);
-+      cairo_pattern_destroy(shine);
-+      ellipse(cr, 0.62, 0.74, 0.24, 0.065);
-+      cairo_set_source_rgba(cr, 0.85 + r * 0.15, 0.85 + g * 0.15, 0.85 + b * 0.15, alpha * 0.42);
-+      cairo_fill(cr);
-+      cairo_restore(cr);
-+    }
-+  }
-+
-   wlr_buffer*
-   renderTitleBarIcon(TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph) {
-+    return renderTitleBarIcon(button, pixels, color, glyph, {});
-+  }
-+
-+  wlr_buffer* renderTitleBarIcon(
-+      TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph,
-+      const std::array<float, 4>& glass
-+  ) {
-     pixels = std::max(1, pixels);
-     cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels, pixels);
-     cairo_t* cr = cairo_create(surface);
-     cairo_scale(cr, pixels, pixels);
-+    if (glass[3] > 0) {
-+      paintGlass(cr, glass);
-+    }
-     cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
-     cairo_set_line_width(cr, glyph.stroke);
-     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-diff --git a/src/scene/title_bar_icon.h b/src/scene/title_bar_icon.h
-index c06cad1..a13ffa1 100644
---- a/src/scene/title_bar_icon.h
-+++ b/src/scene/title_bar_icon.h
-@@ -21,6 +21,11 @@ namespace umbriel {
-   [[nodiscard]] wlr_buffer*
-   renderTitleBarIcon(TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph);
-
-+  [[nodiscard]] wlr_buffer* renderTitleBarIcon(
-+      TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph,
-+      const std::array<float, 4>& glass
-+  );
-+
-   // A title-bar button's straight-alpha fill over a bar of color `bar`: lightened toward the bar's contrast while
-   // hovered, darkened while pressed, and faded when idle or disabled.
-   std::array<float, 4> titleBarButtonFill(
+@@ -110,6 +119,14 @@ namespace umbriel {
+     float m_blurAlpha = 1.0F;
+     float m_buttonAlpha = 1.0F;
+     SsdFramePart m_hovered = SsdFramePart::None;
++    bool m_buttonLenses = false;
++    wl_event_loop* m_eventLoop = nullptr;
++    wl_event_source* m_lensTimer = nullptr;
++    wlr_scene_blur* m_buttonLens = nullptr;
++    SsdFramePart m_lensPart = SsdFramePart::None;
++    std::chrono::steady_clock::time_point m_lensStart;
++    float m_lensFrom = 0.0F;
++    float m_lensAmount = 0.0F;
+     SsdFramePart m_pressed = SsdFramePart::None;
+   };
+ } // namespace umbriel
+diff --git a/src/view/view_chrome.cpp b/src/view/view_chrome.cpp
+index 49aee00..7f36082 100644
+--- a/src/view/view_chrome.cpp
++++ b/src/view/view_chrome.cpp
+@@ -154,7 +154,9 @@ namespace umbriel {
+       m_server->scheduleIpcWindowsEvent();
+     }
+     if ((titleBarHeight() > 0 || !m_tiled) && m_ssdFrame == nullptr) {
+-      m_ssdFrame = std::make_unique<SsdFrame>(chromeParent(), TabLabelCache::shared(), m_sceneTree);
++      m_ssdFrame = std::make_unique<SsdFrame>(
++          chromeParent(), TabLabelCache::shared(), m_sceneTree, wl_display_get_event_loop(m_server->display())
++      );
+       // The backdrop node outlives the frame across remaps and mode changes; the new title fill belongs above it.
+       if (wlr_scene_blur* backdrop = m_decoration.blurNode(); backdrop != nullptr) {
+         wlr_scene_node_lower_to_bottom(&backdrop->node);
+@@ -175,6 +177,7 @@ namespace umbriel {
+     m_ssdFrame->setMaximized(scheduledMaximized() || floatingMaximized());
+     m_ssdFrame->setFocused(m_borderFocusedState);
+     m_ssdFrame->setAlphas(chromeAlpha(), blurAlpha());
++    m_ssdFrame->setButtonLenses(m_workspace != nullptr && m_workspace->layoutMode() == LayoutMode::Stacking);
+     m_ssdFrame->setStyle(m_titleBarStyle);
+     m_ssdFrame->setColors(m_titleBarColors);
+     applyBorderColors();
