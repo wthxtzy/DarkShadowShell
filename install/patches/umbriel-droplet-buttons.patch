@@ -1,0 +1,194 @@
+diff --git a/src/core/build_info.cpp b/src/core/build_info.cpp
+index 9bf4a60..1556ba8 100644
+--- a/src/core/build_info.cpp
++++ b/src/core/build_info.cpp
+@@ -8,7 +8,7 @@
+
+ namespace umbriel::build_info {
+
+-  std::string_view version() noexcept { return UMBRIEL_VERSION; }
++  std::string_view version() noexcept { return UMBRIEL_VERSION "+darkshadow.droplets"; }
+
+   std::string_view revision() noexcept { return UMBRIEL_GIT_REVISION; }
+
+diff --git a/src/scene/ssd_frame.cpp b/src/scene/ssd_frame.cpp
+index 540db0f..8c0fdfe 100644
+--- a/src/scene/ssd_frame.cpp
++++ b/src/scene/ssd_frame.cpp
+@@ -257,12 +257,14 @@ namespace umbriel {
+         : std::span<const TitleBarButton>();
+   }
+
+-  void SsdFrame::updateButtonIcon(TitleBarButton button, const std::array<float, 4>& color, float alpha, bool visible) {
++  void SsdFrame::updateButtonIcon(
++      TitleBarButton button, const std::array<float, 4>& color, float alpha, const std::array<float, 4>& glass
++  ) {
+     const auto index = static_cast<size_t>(button);
+     auto*& icon = m_icons[index];
+     const std::array<wlr_scene_rect*, kTitleBarButtonCount> backgrounds{m_minimize, m_maximize, m_close};
+     const auto* background = backgrounds[index];
+-    if (!visible || !background->node.enabled) {
++    if ((color[3] == 0 && glass[3] == 0) || !background->node.enabled) {
+       if (icon != nullptr) {
+         wlr_scene_node_set_enabled(&icon->node, false);
+       }
+@@ -279,8 +281,9 @@ namespace umbriel {
+     if (icon == nullptr
+         || m_iconSizes[index] != pixels
+         || m_iconColors[index] != color
++        || m_iconGlass[index] != glass
+         || m_iconGlyphs[index] != glyph) {
+-      wlr_buffer* buffer = renderTitleBarIcon(button, pixels, color, glyph);
++      wlr_buffer* buffer = renderTitleBarIcon(button, pixels, color, glyph, glass);
+       if (icon == nullptr) {
+         icon = wlr_scene_buffer_create(m_tree, buffer);
+         if (icon != nullptr) {
+@@ -299,6 +302,7 @@ namespace umbriel {
+       wlr_buffer_drop(buffer);
+       m_iconSizes[index] = pixels;
+       m_iconColors[index] = color;
++      m_iconGlass[index] = glass;
+       m_iconGlyphs[index] = glyph;
+     }
+     wlr_scene_buffer_set_dest_size(icon, background->width, background->height);
+@@ -326,15 +330,22 @@ namespace umbriel {
+                             SsdFramePart part, bool enabled, TitleBarButton which) {
+       const bool hovered = m_hovered == part;
+       const bool pressed = m_pressed == part;
+-      premultiplied(
+-          color, titleBarButtonFill(base, background, hovered, pressed, enabled),
+-          backgrounds ? m_alpha * m_buttonAlpha : 0.0F
+-      );
++      const auto fill = titleBarButtonFill(base, background, hovered, pressed, enabled);
++      // A circular button with a hover-only glyph is the DarkShadow droplet style.
++      const int diameter = titleBarButtonDiameter(m_geometry.titleBarHeight, style.buttonSize);
++      const bool droplet = backgrounds && style.buttonGlyph == TitleBarButtonGlyph::Hover
++          && style.buttonCornerRadius >= (diameter + 1) / 2;
++      premultiplied(color, fill, backgrounds && !droplet ? m_alpha * m_buttonAlpha : 0.0F);
+       wlr_scene_rect_set_color(rect, color);
+-      const auto& glyphColor = enabled && (hovered || pressed) ? hoverGlyph : idleGlyph;
+       const bool glyphVisible = style.buttonGlyph == TitleBarButtonGlyph::Always
+           || (style.buttonGlyph == TitleBarButtonGlyph::Hover && (hovered || pressed));
+-      updateButtonIcon(which, glyphColor, m_alpha * m_buttonAlpha * (enabled ? 1.0F : 0.35F), glyphVisible);
++      const auto glyphColor = glyphVisible
++          ? (enabled && (hovered || pressed) ? hoverGlyph : idleGlyph)
++          : std::array<float, 4>{};
++      updateButtonIcon(
++          which, glyphColor, m_alpha * m_buttonAlpha * (enabled || droplet ? 1.0F : 0.35F),
++          droplet ? fill : std::array<float, 4>{}
++      );
+     };
+     button(
+         m_close, colors.close, colors.closeGlyph, colors.closeGlyphHover, SsdFramePart::Close, true,
+diff --git a/src/scene/ssd_frame.h b/src/scene/ssd_frame.h
+index 2449938..fdc428b 100644
+--- a/src/scene/ssd_frame.h
++++ b/src/scene/ssd_frame.h
+@@ -61,7 +61,10 @@ namespace umbriel {
+   private:
+     void redraw();
+     void updateColors();
+-    void updateButtonIcon(TitleBarButton button, const std::array<float, 4>& color, float alpha, bool visible);
++    void updateButtonIcon(
++        TitleBarButton button, const std::array<float, 4>& color, float alpha,
++        const std::array<float, 4>& glass
++    );
+     void setLabelBuffer(wlr_buffer* buffer);
+     std::span<const TitleBarButton> visibleButtons() const;
+     void updateBlur();
+@@ -89,6 +92,7 @@ namespace umbriel {
+     // Keep a consumer lock for snapshots and renderer recovery after the scene uploads an icon's texture.
+     std::array<wlr_buffer*, kTitleBarButtonCount> m_iconBuffers{};
+     std::array<std::array<float, 4>, kTitleBarButtonCount> m_iconColors{};
++    std::array<std::array<float, 4>, kTitleBarButtonCount> m_iconGlass{};
+     std::array<int, kTitleBarButtonCount> m_iconSizes{};
+     std::array<TitleBarGlyph, kTitleBarButtonCount> m_iconGlyphs{};
+     std::vector<TitleBarButton> m_buttons;
+diff --git a/src/scene/title_bar_icon.cpp b/src/scene/title_bar_icon.cpp
+index bed679a..ade6d79 100644
+--- a/src/scene/title_bar_icon.cpp
++++ b/src/scene/title_bar_icon.cpp
+@@ -18,12 +18,67 @@ namespace umbriel {
+     return glyph;
+   }
+
++  namespace {
++    void ellipse(cairo_t* cr, double x, double y, double rx, double ry) {
++      cairo_save(cr);
++      cairo_translate(cr, x, y);
++      cairo_scale(cr, rx, ry);
++      cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 6.28318530718);
++      cairo_restore(cr);
++    }
++
++    void paintGlass(cairo_t* cr, const std::array<float, 4>& tint) {
++      const auto [r, g, b, alpha] = tint;
++      ellipse(cr, 0.53, 0.58, 0.46, 0.39);
++      auto* shadow = cairo_pattern_create_radial(0.52, 0.58, 0, 0.52, 0.58, 0.47);
++      cairo_pattern_add_color_stop_rgba(shadow, 0, 0.01, 0.02, 0.04, alpha * 0.9);
++      cairo_pattern_add_color_stop_rgba(shadow, 1, 0.01, 0.02, 0.04, 0);
++      cairo_set_source(cr, shadow);
++      cairo_fill(cr);
++      cairo_pattern_destroy(shadow);
++
++      ellipse(cr, 0.49, 0.47, 0.45, 0.40);
++      auto* body = cairo_pattern_create_linear(0.23, 0.09, 0.68, 0.89);
++      cairo_pattern_add_color_stop_rgba(body, 0, 0.55 + r * 0.45, 0.55 + g * 0.45, 0.55 + b * 0.45, alpha);
++      cairo_pattern_add_color_stop_rgba(body, 0.32, r, g, b, alpha * 0.92);
++      cairo_pattern_add_color_stop_rgba(body, 0.68, r * 0.35, g * 0.35, b * 0.35, alpha);
++      cairo_pattern_add_color_stop_rgba(body, 1, r, g, b, alpha * 0.94);
++      cairo_set_source(cr, body);
++      cairo_fill_preserve(cr);
++      cairo_pattern_destroy(body);
++
++      cairo_save(cr);
++      cairo_clip(cr);
++      ellipse(cr, 0.36, 0.25, 0.28, 0.12);
++      auto* shine = cairo_pattern_create_linear(0.0, 0.13, 0.0, 0.37);
++      cairo_pattern_add_color_stop_rgba(shine, 0, 1, 1, 1, alpha * 0.95);
++      cairo_pattern_add_color_stop_rgba(shine, 1, 1, 1, 1, 0);
++      cairo_set_source(cr, shine);
++      cairo_fill(cr);
++      cairo_pattern_destroy(shine);
++      ellipse(cr, 0.62, 0.74, 0.24, 0.065);
++      cairo_set_source_rgba(cr, 0.85 + r * 0.15, 0.85 + g * 0.15, 0.85 + b * 0.15, alpha * 0.42);
++      cairo_fill(cr);
++      cairo_restore(cr);
++    }
++  }
++
+   wlr_buffer*
+   renderTitleBarIcon(TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph) {
++    return renderTitleBarIcon(button, pixels, color, glyph, {});
++  }
++
++  wlr_buffer* renderTitleBarIcon(
++      TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph,
++      const std::array<float, 4>& glass
++  ) {
+     pixels = std::max(1, pixels);
+     cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels, pixels);
+     cairo_t* cr = cairo_create(surface);
+     cairo_scale(cr, pixels, pixels);
++    if (glass[3] > 0) {
++      paintGlass(cr, glass);
++    }
+     cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
+     cairo_set_line_width(cr, glyph.stroke);
+     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+diff --git a/src/scene/title_bar_icon.h b/src/scene/title_bar_icon.h
+index c06cad1..a13ffa1 100644
+--- a/src/scene/title_bar_icon.h
++++ b/src/scene/title_bar_icon.h
+@@ -21,6 +21,11 @@ namespace umbriel {
+   [[nodiscard]] wlr_buffer*
+   renderTitleBarIcon(TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph);
+
++  [[nodiscard]] wlr_buffer* renderTitleBarIcon(
++      TitleBarButton button, int pixels, const std::array<float, 4>& color, const TitleBarGlyph& glyph,
++      const std::array<float, 4>& glass
++  );
++
+   // A title-bar button's straight-alpha fill over a bar of color `bar`: lightened toward the bar's contrast while
+   // hovered, darkened while pressed, and faded when idle or disabled.
+   std::array<float, 4> titleBarButtonFill(

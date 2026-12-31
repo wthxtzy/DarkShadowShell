@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # This revision is newer than the v1.1.0 release and supports layer backdrop shaders.
 revision=f1a614449af2996c4ba33a54685dc494629218ba
-runtime="$HOME/.local/opt/darkshadow-umbriel-$revision"
+runtime="$HOME/.local/opt/darkshadow-umbriel-$revision-droplets"
 prefix=""
 skip_packages=0
 dry=0
@@ -31,7 +31,7 @@ fi
 
 if (( dry )); then
     printf '%s\n' 'Install the DarkShadow Umbriel profile, glass shaders, Quickshell components and user scripts.' \
-        "Use a compatible Umbriel prefix or build upstream revision $revision locally." \
+        "Use a DarkShadow Umbriel build or patch and build upstream revision $revision locally." \
         'Keep existing compositor configs and save replaced files in a restorable backup.'
     exit 0
 fi
@@ -77,6 +77,7 @@ prepare_profile() {
     local candidate="$1"
     local effect="$candidate/share/umbriel/effects/backdrop/liquid-glass/effect.toml"
     [[ -x "$candidate/bin/umbriel" && -x "$candidate/bin/start-umbriel" && -r "$effect" ]] || return 1
+    [[ $("$candidate/bin/umbriel" --version) == *+darkshadow.droplets* ]] || return 1
     cp -a "$root/config/umbriel/liquid-glass" "$workspace/"
     cp "$root/config/umbriel/glass-materials.toml" "$workspace/"
     python3 - "$root/config/umbriel/darkshadow.toml" "$workspace/darkshadow.toml" "$effect" <<'PY'
@@ -102,6 +103,7 @@ else
         git init -q "$workspace/umbriel"
         git -C "$workspace/umbriel" fetch --depth=1 https://github.com/noctalia-dev/umbriel.git "$revision"
         git -C "$workspace/umbriel" checkout -q --detach FETCH_HEAD
+        git -C "$workspace/umbriel" apply "$root/install/patches/umbriel-droplet-buttons.patch"
         meson setup "$workspace/build" "$workspace/umbriel" --prefix "$runtime" --buildtype=release -Dtests=disabled -Dharness=disabled
         meson compile -C "$workspace/build" -j "${RICE_BUILD_JOBS:-2}"
         meson install -C "$workspace/build"
