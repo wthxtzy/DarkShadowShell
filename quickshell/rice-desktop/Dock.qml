@@ -16,13 +16,19 @@ Scope {
     function editDock(sec) { if (desk) desk.startEditing(sec) }
     property bool pinned: false
     property bool hovering: false
-    readonly property bool on: dc.enabled === true
-    readonly property bool autoHide: dc.hover !== false
+    readonly property var stackingScreen: Wm.umbriel
+        ? Quickshell.screens.find(screen => screen.name === Wm.stackingDockOutput) ?? null : null
+    readonly property var targetScreen: stackingScreen ?? Mon.screen
+    readonly property bool stacking: stackingScreen !== null
+    readonly property bool glass: stacking && Quickshell.env("RICE_UMBRIEL_LAYER_GLASS") === "1" &&
+        !Look.flat && !Look.light
+    readonly property bool on: stacking || dc.enabled === true
+    readonly property bool autoHide: !stacking && dc.hover !== false
     readonly property bool reveal: on && (!autoHide || pinned || hovering || apps.open || edit.open || editing)
     // Settings > Dock > Keep room for it: while the dock stays out (no hover-to-reveal, or held open with its pin),
     // windows keep away from it, like they do from the bar (an open browser ends above it, not under it)
-    readonly property bool reserve: on && dc.reserve !== false && (!autoHide || pinned)
-    readonly property string edge: dc.position === "left" || dc.position === "right" ? dc.position : "bottom"
+    readonly property bool reserve: !stacking && on && dc.reserve !== false && (!autoHide || pinned)
+    readonly property string edge: stacking ? "bottom" : dc.position === "left" || dc.position === "right" ? dc.position : "bottom"
     readonly property bool vert: edge === "left" || edge === "right"
     readonly property real alpha: Look.flat ? 1 : (dc.opacity !== undefined ? Number(dc.opacity) : 0.78)
     // the app icons (AppIcon.qml): Edit mode > Icons, else Settings > Dock: in a neutral grey (Tint), in a shade of your
@@ -34,7 +40,7 @@ Scope {
     }
     // V4.87: its look (right click on the dock > Edit dock): floating, pills (every app on a tile of its own) or full
     // (the whole edge); the icon size, the room between apps and a shape each app sits on
-    readonly property string style: dc.style === "pills" || dc.style === "full" ? dc.style : "floating"
+    readonly property string style: stacking ? "floating" : dc.style === "pills" || dc.style === "full" ? dc.style : "floating"
     // the shape every app sits on: Edit mode > Icons (V4.89), else the dock's own (V4.87)
     readonly property string shape: {
         const s = ic && ic.shape !== undefined ? ic.shape : "auto"
@@ -207,6 +213,31 @@ Scope {
         return out
     }
     readonly property var items: build()
+
+    Timer {
+        id: minimizeTargets
+        interval: 35
+        onTriggered: dock.syncMinimizeTargets()
+    }
+    property var appRepeater: null
+    function syncMinimizeTargets() {
+        if (!stacking || !dockWin.visible || t < 0.98 || !appRepeater) return
+        const rects = {}
+        for (let i = 0; i < appRepeater.count; i++) {
+            const item = appRepeater.itemAt(i)
+            if (item && item.modelData.tkey)
+                rects[item.modelData.tkey] = item.minimizeRect
+        }
+        for (const window of ToplevelManager.toplevels.values) {
+            const rect = rects[tid(window)]
+            if (rect && window.screens.indexOf(targetScreen) >= 0)
+                window.setRectangle(dockWin, rect)
+        }
+    }
+    onItemsChanged: minimizeTargets.restart()
+    onTargetScreenChanged: minimizeTargets.restart()
+    onTChanged: if (t >= 0.98) minimizeTargets.restart()
+
     function entryIndex(all) {
         const idx = {}
         for (let i = 0; i < all.length; i++) {
@@ -244,7 +275,7 @@ Scope {
 
     // ---------------- the strip that brings the dock back ----------------
     PanelWindow {
-        screen: Mon.screen
+        screen: dock.targetScreen
         id: strip
         visible: dock.on && dock.autoHide && !dock.reveal && dock.t < 0.05
         color: "transparent"
@@ -263,9 +294,10 @@ Scope {
 
     // ---------------- the dock ----------------
     PanelWindow {
-        screen: Mon.screen
+        screen: dock.targetScreen
         id: dockWin
         visible: dock.on && (dock.reveal || dock.t > 0.01)
+        onVisibleChanged: if (visible && dock.stacking) minimizeTargets.restart()
         color: "transparent"
         anchors {
             bottom: dock.edge === "bottom" || (dock.vert && dock.style === "full")
@@ -289,7 +321,7 @@ Scope {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "rice-dock"
         // niri: blur behind the dock while it is out (Hyprland blurs this layer with its own rule)
-        NiriBlur { umbrielGlass: true; win: dockWin; items: [panel]; on: dock.dc.background !== false }
+        NiriBlur { umbrielGlass: true; win: dockWin; items: [panel]; on: dock.stacking || dock.dc.background !== false }
 
         MouseArea {
             id: dockMouse
@@ -323,6 +355,8 @@ Scope {
                 onPointChanged: if (hovered && dock.mag > 0) { const q = panel.mapToItem(dockMouse, point.position.x, point.position.y); dock.magnifyAt(dock.vert ? q.y : q.x) }
             }
             Component.onCompleted: dock.panelItem = panel
+            onXChanged: if (dock.stacking) minimizeTargets.restart()
+            onYChanged: if (dock.stacking) minimizeTargets.restart()
             Loader { z: 6; width: parent.width; active: Fest.caps && !panel.bare && !Look.sq && !dock.vert; sourceComponent: SnowCap { r: panel.radius; size: 0.76 } }
             // sits 10 px from its edge; hidden = slid out over that edge
             readonly property real away: (dock.vert ? width : height) + 14
@@ -338,8 +372,10 @@ Scope {
             width: dock.vert ? dock.thick : (full ? parent.width : list.implicitWidth + 20)
             height: dock.vert ? (full ? parent.height : list.implicitHeight + 20) : dock.thick
             radius: Look.sq ? 0 : (full ? 0 : Math.min(dock.thick / 2, 26))
-            readonly property bool bare: dock.dc.background === false || dock.style === "pills"
-            color: bare ? "transparent" : pal.surface
+            readonly property bool bare: !dock.stacking && (dock.dc.background === false || dock.style === "pills")
+            color: bare ? "transparent" : dock.glass
+                ? Qt.rgba(pal.surface.r, pal.surface.g, pal.surface.b, Math.min(pal.surface.a, 0.10))
+                : pal.surface
             border.width: bare || full ? 0 : 1
             border.color: pal.line
             Behavior on radius { NumberAnimation { duration: 240 } }
@@ -457,6 +493,14 @@ Scope {
                     readonly property int at: dock.layout.indexOf("apps")
                     Rectangle { visible: appsRow.at > 0 && dock.style !== "pills"; width: dock.vert ? 30 : 1; height: dock.vert ? 1 : 30; color: pal.track }
                 Repeater {
+                            id: appIcons
+                            Component.onCompleted: {
+                                dock.appRepeater = appIcons
+                                minimizeTargets.restart()
+                            }
+                            Component.onDestruction: if (dock.appRepeater === appIcons) dock.appRepeater = null
+                            onItemAdded: minimizeTargets.restart()
+                            onItemRemoved: minimizeTargets.restart()
                     model: dock.items
                     delegate: Item {
                         id: app
@@ -470,6 +514,12 @@ Scope {
                         width: dock.vert ? dock.thick - 12 : len
                         height: dock.vert ? len : dock.thick - 12
                         z: k > 0.01 ? 2 : 1
+                        readonly property rect minimizeRect: {
+                            const origin = ico.mapToItem(null, 0, 0)
+                            return Qt.rect(Math.round(origin.x), Math.round(origin.y),
+                                Math.round(ico.width), Math.round(ico.height))
+                        }
+                        onMinimizeRectChanged: if (dock.stacking) minimizeTargets.restart()
                         readonly property bool running: modelData.running
                         readonly property bool act: modelData.act
                         AppIcon {

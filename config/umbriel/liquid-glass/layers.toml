@@ -22,7 +22,7 @@ bezel = 24
 highlight = 0.5
 
 [[layer_rule]]
-match.namespace = "^rice-(bar|cc|deskmenu|layout-osd|launcher)$"
+match.namespace = "^rice-(bar|cc|deskmenu|layout-osd|dock|launcher)$"
 blur = true
 backdrop_effect = "rice-panel-glass"
 
@@ -57,3 +57,19 @@ title_bar_minimize = "#F2C774"
 title_bar_maximize = "#80C8A1"
 blur = true
 blur_optimized = false
+
+[effects.preset.rice-genie-open]
+kind = "animation"
+shader = "genie-open.glsl"
+
+[animation.windows_minimize]
+enabled = true
+duration_ms = 270
+curve = "easeout"
+scale = 0.32
+
+[[window_rule]]
+match.layout = "stacking"
+animation.windows_in.effect = "rice-genie-open"
+animation.windows_in.duration_ms = 250
+animation.windows_in.curve = "easeout"

@@ -63,6 +63,7 @@ Singleton {
     Timer { id: umbrielRestart; interval: 1500; onTriggered: umbrielStream.running = true }
 
     property var umbrielLayouts: ({})
+    property string stackingDockOutput: ""
     signal workspaceLayoutChanged(string layout, string output)
 
     function handleUmbriel(message) {
@@ -77,6 +78,9 @@ Singleton {
                     changed = workspace
             }
             umbrielLayouts = layouts
+            const stacking = data.filter(workspace => workspace.active && workspace.layout === "stacking")
+            const dockWorkspace = stacking.find(workspace => workspace.focused) ?? stacking[0]
+            stackingDockOutput = dockWorkspace ? dockWorkspace.output : ""
             if (changed) workspaceLayoutChanged(changed.layout, changed.output)
 
             handle({ WorkspacesChanged: { workspaces: data.map(w => ({

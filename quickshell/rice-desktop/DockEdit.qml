@@ -8,7 +8,7 @@ import QtQuick
 // and the dock's page in Settings. It grows out of the spot you clicked (Material 3 menu), its rows one after another.
 PanelWindow {
     id: de
-    screen: Mon.screen
+    screen: dock ? dock.targetScreen : Mon.screen
     property var dock: null
     property var appsMenu: null
     property bool open: false
