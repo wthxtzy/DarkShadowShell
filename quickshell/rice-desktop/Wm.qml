@@ -50,7 +50,7 @@ Singleton {
     Process {
         id: umbrielStream
         running: wm.umbriel
-        command: ["umbriel", "subscribe", "workspaces,windows,overview"]
+        command: ["umbriel", "subscribe", "workspaces,windows,overview,outputs"]
         stdout: SplitParser {
             onRead: function(line) {
                 let message
@@ -61,6 +61,9 @@ Singleton {
         onExited: umbrielRestart.restart()
     }
     Timer { id: umbrielRestart; interval: 1500; onTriggered: umbrielStream.running = true }
+
+    property var umbrielOutputPositions: ({})
+    property var umbrielVisibleWindows: []
 
     property var umbrielLayouts: ({})
     property string stackingDockOutput: ""
@@ -89,10 +92,18 @@ Singleton {
                 active_window_id: w.focused_window || null, is_urgent: w.urgent
             })) } })
         } else if (message.event === "windows" && Array.isArray(data)) {
+            umbrielVisibleWindows = data.filter(w => w.visible && !w.minimized && !w.tab_hidden)
             handle({ WindowsChanged: { windows: data.filter(w => w.workspace && !w.minimized).map(w => ({
                 id: w.id, title: w.title, app_id: w.app_id, workspace_id: w.workspace,
                 is_focused: w.focused, is_floating: w.floating, is_fullscreen: w.fullscreen
             })) } })
+        } else if (message.event === "outputs" && Array.isArray(data)) {
+            const positions = {}
+            for (const output of data) {
+                if (output.enabled && output.position)
+                    positions[output.name] = output.position
+            }
+            umbrielOutputPositions = positions
         } else if (message.event === "overview" && data) {
             handle({ OverviewOpenedOrClosed: { is_open: data.open === true } })
         }

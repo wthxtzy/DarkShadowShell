@@ -23,8 +23,21 @@ Scope {
     readonly property bool glass: stacking && Quickshell.env("RICE_UMBRIEL_LAYER_GLASS") === "1" &&
         !Look.flat && !Look.light
     readonly property bool on: stacking || dc.enabled === true
-    readonly property bool autoHide: !stacking && dc.hover !== false
-    readonly property bool reveal: on && (!autoHide || pinned || hovering || apps.open || edit.open || editing)
+    readonly property bool overlapsWindow: {
+        if (!stacking || panel.width <= 0 || panel.height <= 0) return false
+        const output = Wm.umbrielOutputPositions[stackingScreen.name]
+        if (!output) return false
+
+        // Use the fully revealed bounds so the slide itself can't toggle the overlap.
+        const left = output.x + (stackingScreen.width - panel.width) / 2
+        const bottom = output.y + stackingScreen.height - panel.m
+        return Wm.umbrielVisibleWindows.some(w =>
+            w.output === stackingScreen.name &&
+            w.x < left + panel.width && w.x + w.w > left &&
+            w.y < bottom && w.y + w.h > bottom - panel.height)
+    }
+    readonly property bool autoHide: stacking ? overlapsWindow : dc.hover !== false
+    readonly property bool reveal: on && (!autoHide || (!stacking && pinned) || hovering || apps.open || edit.open || editing)
     // Settings > Dock > Keep room for it: while the dock stays out (no hover-to-reveal, or held open with its pin),
     // windows keep away from it, like they do from the bar (an open browser ends above it, not under it)
     readonly property bool reserve: !stacking && on && dc.reserve !== false && (!autoHide || pinned)
@@ -310,6 +323,7 @@ Scope {
             anchors.fill: parent
             hoverEnabled: true
             onEntered: { hideTimer.stop(); dock.hovering = true }
+            onExited: if (dock.stacking && dock.autoHide) hideTimer.restart()
         }
     }
 
