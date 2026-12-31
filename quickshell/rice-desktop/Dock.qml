@@ -236,7 +236,10 @@ Scope {
     }
     onItemsChanged: minimizeTargets.restart()
     onTargetScreenChanged: minimizeTargets.restart()
-    onTChanged: if (t >= 0.98) minimizeTargets.restart()
+    onTChanged: {
+        if (dockWin.visible) magRegion.changed()
+        if (t >= 0.98) minimizeTargets.restart()
+    }
 
     function entryIndex(all) {
         const idx = {}
@@ -297,7 +300,10 @@ Scope {
         screen: dock.targetScreen
         id: dockWin
         visible: dock.on && (dock.reveal || dock.t > 0.01)
-        onVisibleChanged: if (visible && dock.stacking) minimizeTargets.restart()
+        onVisibleChanged: if (visible) {
+            magRegion.changed()
+            if (dock.stacking) minimizeTargets.restart()
+        }
         color: "transparent"
         anchors {
             bottom: dock.edge === "bottom" || (dock.vert && dock.style === "full")
@@ -355,8 +361,16 @@ Scope {
                 onPointChanged: if (hovered && dock.mag > 0) { const q = panel.mapToItem(dockMouse, point.position.x, point.position.y); dock.magnifyAt(dock.vert ? q.y : q.x) }
             }
             Component.onCompleted: dock.panelItem = panel
-            onXChanged: if (dock.stacking) minimizeTargets.restart()
-            onYChanged: if (dock.stacking) minimizeTargets.restart()
+            onXChanged: {
+                magRegion.changed()
+                if (dock.stacking) minimizeTargets.restart()
+            }
+            onYChanged: {
+                magRegion.changed()
+                if (dock.stacking) minimizeTargets.restart()
+            }
+            onWidthChanged: magRegion.changed()
+            onHeightChanged: magRegion.changed()
             Loader { z: 6; width: parent.width; active: Fest.caps && !panel.bare && !Look.sq && !dock.vert; sourceComponent: SnowCap { r: panel.radius; size: 0.76 } }
             // sits 10 px from its edge; hidden = slid out over that edge
             readonly property real away: (dock.vert ? width : height) + 14
