@@ -94,9 +94,9 @@ Scope {
     // one made a later binding read a dead object, and the whole shell crashed. They are looked up when used
     function tlOf(it) {
         if (!it || !it.tkey) return null
-        const tl = ToplevelManager.toplevels.values
-        for (let j = 0; j < tl.length; j++) if (tid(tl[j]) === it.tkey) return tl[j]
-        return null
+        const windows = ToplevelManager.toplevels.values.filter(window => tid(window) === it.tkey)
+        return windows.find(window => window.activated) ??
+            windows.find(window => !window.minimized) ?? windows[0] ?? null
     }
     function entryOf(it) {
         if (!it || !it.eid) return null
@@ -151,7 +151,7 @@ Scope {
 
     // V4.92: magnify under the pointer, like the dock of macOS (Edit mode > Dock: 0 = off .. 100 = twice as big).
     // The apps near the pointer grow out of the dock, the closer the bigger, on a soft curve over about 2.5 apps.
-    readonly property real mag: Math.max(0, Math.min(stacking ? 0.35 : 1, (dc.magnify !== undefined ? Number(dc.magnify) : 0) / 100))
+    readonly property real mag: Wm.umbriel ? 0 : Math.max(0, Math.min(1, (dc.magnify !== undefined ? Number(dc.magnify) : 0) / 100))
     property real px: -100000              // the pointer along the dock, in the window
     property bool over: false               // the pointer is on the dock
     property real hovK: over && mag > 0 ? 1 : 0
@@ -226,7 +226,7 @@ Scope {
         for (let i = 0; i < appRepeater.count; i++) {
             const item = appRepeater.itemAt(i)
             if (item && item.modelData.tkey)
-                rects[item.modelData.tkey] = item.minimizeRect
+                rects[item.modelData.tkey] = item.minimizeRect()
         }
         for (const window of ToplevelManager.toplevels.values) {
             const rect = rects[tid(window)]
@@ -265,6 +265,24 @@ Scope {
         const n = it.eid ? it.icon : (it.tkey || it.key || "")
         const p = n !== "" ? Icons.get(n, true) : ""
         return p !== "" ? p : Icons.get("application-x-executable", true)
+    }
+
+    property Item hoveredApp: null
+    property string bouncingApp: ""
+    property real bounceOffset: 0
+
+    function startAppBounce(key) {
+        bounce.stop()
+        bouncingApp = key
+        bounceOffset = 0
+        bounce.start()
+    }
+    SequentialAnimation {
+        id: bounce
+        NumberAnimation { target: dock; property: "bounceOffset"; to: 14; duration: Look.ms(145); easing.type: Easing.OutQuad }
+        NumberAnimation { target: dock; property: "bounceOffset"; to: 0; duration: Look.ms(155); easing.type: Easing.InQuad }
+        NumberAnimation { target: dock; property: "bounceOffset"; to: 5; duration: Look.ms(95); easing.type: Easing.OutQuad }
+        NumberAnimation { target: dock; property: "bounceOffset"; to: 0; duration: Look.ms(105); easing.type: Easing.InQuad }
     }
 
     // the pin and apps buttons: the apps' shape (a rounded square without one)
@@ -314,12 +332,12 @@ Scope {
         // the full style: the window spans the edge by its anchors (its length comes from the screen, not the panel)
         // with magnifying on: room for the apps that grow out of the dock, and a window that keeps its size while they
         // do (it changed with every move of the pointer before it had that room)
-        readonly property real popOut: dock.mag > 0 ? Math.ceil(dock.tile * dock.mag) + 8 : 0
+        readonly property real popOut: Math.max(dock.vert ? 190 : 34, dock.mag > 0 ? Math.ceil(dock.tile * dock.mag) + 8 : 0)
         readonly property real grow: dock.mag > 0 ? Math.ceil(2.2 * dock.cell * dock.mag) : 0
         implicitWidth: dock.style === "full" ? (dock.vert ? panel.width + popOut : 0) : (dock.vert ? panel.width + 18 + popOut : panel.width - dock.extraSum + 24 + grow)
         implicitHeight: dock.style === "full" ? (dock.vert ? 0 : panel.height + popOut) : (dock.vert ? panel.height - dock.extraSum + 24 + grow : panel.height + 18 + popOut)
         // only the dock itself takes clicks then (not the room around it for the growing apps)
-        mask: dock.mag > 0 ? magRegion : null
+        mask: magRegion
         Region { id: magRegion; item: panel }
         exclusionMode: dock.reserve ? ExclusionMode.Normal : ExclusionMode.Ignore
         // the panel's width across and its 10 px from the edge
@@ -328,6 +346,22 @@ Scope {
         WlrLayershell.namespace: "rice-dock"
         // niri: blur behind the dock while it is out (Hyprland blurs this layer with its own rule)
         NiriBlur { umbrielGlass: true; win: dockWin; items: [panel]; on: dock.stacking || dock.dc.background !== false }
+
+        ToolTipLite {
+            id: appLabel
+            show: dock.reveal && !!dock.hoveredApp && !apps.open && !edit.open
+            text: dock.hoveredApp ? dock.hoveredApp.label : ""
+            pal: labelPalette
+            anchors.horizontalCenter: undefined
+            readonly property point origin: dock.hoveredApp
+                ? dock.hoveredApp.mapToItem(null, 0, 0) : Qt.point(0, 0)
+            x: dock.vert
+                ? (dock.edge === "left" ? panel.x + panel.width + 6 : panel.x - width - 6)
+                : Math.max(2, Math.min(dockWin.width - width - 2,
+                    origin.x + ((dock.hoveredApp?.width ?? 0) - width) / 2))
+            y: dock.vert ? origin.y + ((dock.hoveredApp?.height ?? 0) - height) / 2 : panel.y - height - 6
+        }
+        NPal { id: labelPalette; theme: "shell"; alpha: 0.94 }
 
         MouseArea {
             id: dockMouse
@@ -528,12 +562,14 @@ Scope {
                         width: dock.vert ? dock.thick - 12 : len
                         height: dock.vert ? len : dock.thick - 12
                         z: k > 0.01 ? 2 : 1
-                        readonly property rect minimizeRect: {
+                        function minimizeRect() {
                             const origin = ico.mapToItem(null, 0, 0)
                             return Qt.rect(Math.round(origin.x), Math.round(origin.y),
                                 Math.round(ico.width), Math.round(ico.height))
                         }
-                        onMinimizeRectChanged: if (dock.stacking) minimizeTargets.restart()
+                        onXChanged: if (dock.stacking) minimizeTargets.restart()
+                        onYChanged: if (dock.stacking) minimizeTargets.restart()
+                        readonly property string label: modelData.ename || modelData.key || modelData.tkey
                         readonly property bool running: modelData.running
                         readonly property bool act: modelData.act
                         AppIcon {
@@ -547,7 +583,12 @@ Scope {
                             look: dock.look
                             shape: dock.shape
                             colors: pal
-                            hover: appM.containsMouse && dock.mag === 0
+                            transform: Translate {
+                                readonly property real lift: dock.bouncingApp === dock.idOf(modelData) ? dock.bounceOffset : 0
+                                x: dock.edge === "left" ? lift : (dock.edge === "right" ? -lift : 0)
+                                y: dock.vert ? 0 : -lift
+                            }
+                            hover: !Wm.umbriel && appM.containsMouse && dock.mag === 0
                             pressed: appM.pressed
                             active: app.act
                         }
@@ -569,13 +610,19 @@ Scope {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onEntered: dock.hoveredApp = app
+                            onExited: if (dock.hoveredApp === app) dock.hoveredApp = null
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: function(m) {
                                 if (m.button === Qt.RightButton) { const p = mapToItem(null, m.x, m.y); edit.menuAt(modelData, p.x, p.y, dockWin); return }
                                 const t = dock.tlOf(modelData), e = t ? null : dock.entryOf(modelData)
-                                if (t) t.activate()
-                                else if (e) e.execute()
-                                else dock.runKey(modelData.key)
+                                if (t) {
+                                    t.activate()
+                                } else {
+                                    dock.startAppBounce(dock.idOf(modelData))
+                                    if (e) e.execute()
+                                    else dock.runKey(modelData.key)
+                                }
                             }
                         }
                     }
