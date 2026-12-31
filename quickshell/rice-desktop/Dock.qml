@@ -151,7 +151,7 @@ Scope {
 
     // V4.92: magnify under the pointer, like the dock of macOS (Edit mode > Dock: 0 = off .. 100 = twice as big).
     // The apps near the pointer grow out of the dock, the closer the bigger, on a soft curve over about 2.5 apps.
-    readonly property real mag: Math.max(0, Math.min(1, (dc.magnify !== undefined ? Number(dc.magnify) : 0) / 100))
+    readonly property real mag: Math.max(0, Math.min(stacking ? 0.35 : 1, (dc.magnify !== undefined ? Number(dc.magnify) : 0) / 100))
     property real px: -100000              // the pointer along the dock, in the window
     property bool over: false               // the pointer is on the dock
     property real hovK: over && mag > 0 ? 1 : 0
@@ -160,8 +160,8 @@ Scope {
     property var mf: []                     // how much each app grows (0 .. 1)
     readonly property real extraSum: { let s = 0; for (let i = 0; i < mf.length; i++) s += mf[i]; return s * cell * mag * hovK }
     function magnifyAt(p) {
+        if (mag <= 0 || !panelItem || Math.abs(px - p) < 2) return
         px = p
-        if (mag <= 0) return
         const n = items.length
         // where the apps start in the row (whatever is before them does not grow), and the line before them
         const lead = (appsBlock ? (vert ? appsBlock.y : appsBlock.x) : 0) + (layout.indexOf("apps") > 0 && style !== "pills" ? 1 + gap : 0)

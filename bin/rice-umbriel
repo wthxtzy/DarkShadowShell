@@ -17,4 +17,8 @@ mkdir -p "$cache"
 for request in launcher-open clip-open wifi-open bluetooth-open power-open volume-open battery-open; do
     touch "$cache/$request"
 done
+# Qt/Wayland and GPU fences can exhaust the inherited 1024-file soft limit.
+if [[ $(ulimit -Sn) == 1024 ]]; then
+    ulimit -Sn 8192 2>/dev/null || true
+fi
 exec quickshell -n -p "$config"
